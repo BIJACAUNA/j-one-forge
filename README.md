@@ -64,11 +64,12 @@ Só o nome e o app id são obrigatórios. Para trocar alguma sugestão:
 | **Login** | Usuário e senha, SSO do Portal J-One (ticket e `postMessage`), botão "Voltar ao Portal" e tratamento de sessão expirada |
 | **Layout** | Sidebar retrátil, `PageHeader` padrão, telas de 404 e de erro |
 | **API** | `apiGet`, `apiPost`, `apiPut` e `apiDelete` com token `Bearer` e erros em português |
-| **Fallback de API** | `VITE_API_URL` (principal) e `VITE_API_BACKUP_URL` (reserva, aceita vários separados por vírgula) no `.env`; sem eles, vale `APP_CONFIG.apiUrls`. Sem resposta em 10 s, ou GET com 5xx, passa para o próximo e fica nele até recarregar — mesma lógica do Portal. Cada troca mostra um aviso no canto inferior direito (brilho enquanto tenta o reserva, depois "Usando o servidor reserva") |
+| **Fallback de API** | `VITE_API_URL` (principal) e `VITE_API_BACKUP_URL` (reserva, aceita vários separados por vírgula) no `.env`; sem eles, vale `APP_CONFIG.apiUrls`. GET sem resposta em 10 s, ou com 5xx, repete uma vez no mesmo endereço; falhou de novo, pergunta `GET /api/v1/health` e só passa para o próximo se a saúde não responder ou se o banco `primary` ou `dw` estiver DOWN (servidor de pé: o erro vai para a tela). Trocou, fica nele até recarregar. Cada troca mostra um aviso no canto inferior direito (brilho enquanto tenta o reserva, depois "Usando o servidor reserva") |
 | **Erros** | Toast do Sonner no padrão do Portal, com botão "Copiar" (relatório para o suporte, sem tokens). Aparece sozinho em qualquer erro de `useQuery`/`useMutation`; mude o texto com `meta: { erro: "..." }` ou desligue com `meta: { erro: false }`. Fora do React Query: `toastErro(titulo, err)` de `src/lib/erro-toast.tsx` |
 | **Carregamento** | Shimmer no lugar de spinner: `TableSkeletonRows`, `CardsSkeleton` e `AppShellSkeleton` em `src/components/loading-skeletons.tsx` |
 | **Tabelas** | Exemplo com cabeçalho fixo, ordenação, busca, linha de total e exportação CSV no padrão do Excel brasileiro |
 | **Filtros** | Padrão do Excel (busca, "Selecionar todos", Limpar / Cancelar / OK): `FiltroExcel` na barra acima da tabela e `FiltroColuna` no cabeçalho, em `src/components/filtros/` |
+| **Gráficos** | `Painel` (card com Expandir e Baixar imagem PNG), `GraficoLinhas`, `GraficoBarras`, `GraficoRanking`, `GraficoRosca` e `Kpi`, em `src/components/graficos/`; paleta validada para daltonismo em `cores.ts`. Exemplo em `/exemplo-dashboard` |
 | **Novidades** | Modal de release notes lido de `src/data/versions.json` |
 | **Visual** | Tema verde e creme, mais de 40 componentes shadcn/ui, ícones J-One |
 

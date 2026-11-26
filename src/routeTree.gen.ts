@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
+import { Route as ExemploDashboardRouteImport } from './routes/exemplo-dashboard'
 import { Route as ExemploTabelaRouteImport } from './routes/exemplo-tabela'
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +24,11 @@ const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
   path: '/configuracoes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ExemploDashboardRoute = ExemploDashboardRouteImport.update({
+  id: '/exemplo-dashboard',
+  path: '/exemplo-dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ExemploTabelaRoute = ExemploTabelaRouteImport.update({
   id: '/exemplo-tabela',
   path: '/exemplo-tabela',
@@ -32,30 +38,39 @@ const ExemploTabelaRoute = ExemploTabelaRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/exemplo-dashboard': typeof ExemploDashboardRoute
   '/exemplo-tabela': typeof ExemploTabelaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/exemplo-dashboard': typeof ExemploDashboardRoute
   '/exemplo-tabela': typeof ExemploTabelaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/exemplo-dashboard': typeof ExemploDashboardRoute
   '/exemplo-tabela': typeof ExemploTabelaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/configuracoes' | '/exemplo-tabela'
+  fullPaths: '/' | '/configuracoes' | '/exemplo-dashboard' | '/exemplo-tabela'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/configuracoes' | '/exemplo-tabela'
-  id: '__root__' | '/' | '/configuracoes' | '/exemplo-tabela'
+  to: '/' | '/configuracoes' | '/exemplo-dashboard' | '/exemplo-tabela'
+  id:
+    | '__root__'
+    | '/'
+    | '/configuracoes'
+    | '/exemplo-dashboard'
+    | '/exemplo-tabela'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
+  ExemploDashboardRoute: typeof ExemploDashboardRoute
   ExemploTabelaRoute: typeof ExemploTabelaRoute
 }
 
@@ -75,6 +90,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfiguracoesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/exemplo-dashboard': {
+      id: '/exemplo-dashboard'
+      path: '/exemplo-dashboard'
+      fullPath: '/exemplo-dashboard'
+      preLoaderRoute: typeof ExemploDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/exemplo-tabela': {
       id: '/exemplo-tabela'
       path: '/exemplo-tabela'
@@ -88,6 +110,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
+  ExemploDashboardRoute: ExemploDashboardRoute,
   ExemploTabelaRoute: ExemploTabelaRoute,
 }
 export const routeTree = rootRouteImport

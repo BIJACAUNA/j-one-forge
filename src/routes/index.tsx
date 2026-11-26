@@ -21,8 +21,11 @@ export const Route = createFileRoute("/")({
 function simularFailover() {
   const de = API_URLS[0] ?? "https://principal.exemplo";
   const para = API_URLS[1] ?? "https://reserva.exemplo";
-  avisarFailover({ fase: "tentando", de, para, motivo: "HTTP 503" });
-  setTimeout(() => avisarFailover({ fase: "usando", de, para, motivo: "HTTP 503" }), 2500);
+  avisarFailover({ fase: "tentando", de, para, motivo: "banco dw fora do ar" });
+  setTimeout(
+    () => avisarFailover({ fase: "usando", de, para, motivo: "banco dw fora do ar" }),
+    2500,
+  );
 }
 
 function HomePage() {

@@ -1,10 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Sparkles,
-  History,
-  ChevronDown,
-  ChevronUp,
-} from "lucide-react";
+import { Sparkles, History, ChevronDown, ChevronUp } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -16,17 +11,53 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  APP_VERSIONS,
-  CURRENT_VERSION,
-  LAST_SEEN_VERSION_KEY,
-} from "@/data/versions";
+import { APP_VERSIONS, CURRENT_VERSION, LAST_SEEN_VERSION_KEY } from "@/data/versions";
 import { useAuth } from "@/lib/auth";
 
 export function openReleaseNotes() {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("open-release-notes"));
   }
+}
+
+const versaoVista = () => {
+  try {
+    const v = localStorage.getItem(LAST_SEEN_VERSION_KEY);
+    return !!v && v.replace(/^v/, "").trim() === CURRENT_VERSION.version.replace(/^v/, "").trim();
+  } catch {
+    return true;
+  }
+};
+
+/** Version indicator (opens the release notes); sits above the collapse button of the sidebar. */
+export function VersionButton({ compact }: { compact?: boolean }) {
+  const num = CURRENT_VERSION.version.replace(/^v/, "");
+  const { token } = useAuth();
+  const [visto, setVisto] = useState(true);
+  useEffect(() => {
+    setVisto(versaoVista());
+    const f = () => setVisto(versaoVista());
+    window.addEventListener("release-notes-seen", f);
+    return () => window.removeEventListener("release-notes-seen", f);
+  }, []);
+  if (!token) return null;
+  return (
+    <button
+      type="button"
+      onClick={openReleaseNotes}
+      title="Ver notas de atualização e histórico de versões"
+      className={`mx-auto flex max-w-full cursor-pointer select-none items-center gap-1.5 rounded px-2 py-0.5 font-mono text-[11px] transition-colors ${
+        visto
+          ? "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          : "border border-primary/30 bg-primary/10 font-semibold text-primary hover:bg-primary/20"
+      }`}
+    >
+      <span
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${visto ? "bg-primary/70" : "animate-pulse bg-primary"}`}
+      />
+      <span className="truncate">{compact ? num : `Versão ${num}`}</span>
+    </button>
+  );
 }
 
 export function ReleaseNotesModal() {
@@ -73,6 +104,7 @@ export function ReleaseNotesModal() {
     try {
       localStorage.setItem(LAST_SEEN_VERSION_KEY, CURRENT_VERSION.version);
       setHasUnseenVersion(false);
+      window.dispatchEvent(new CustomEvent("release-notes-seen"));
     } catch {
       // ignore
     }
@@ -81,32 +113,6 @@ export function ReleaseNotesModal() {
 
   return (
     <>
-      {/* Indicador minimalista no canto inferior direito */}
-      {isAuthenticated && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={`fixed bottom-2.5 right-3.5 z-40 flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-mono transition-colors cursor-pointer select-none ${
-            hasUnseenVersion
-              ? "text-primary font-semibold bg-primary/10 hover:bg-primary/20 border border-primary/30 shadow-xs"
-              : "text-muted-foreground/60 hover:text-foreground hover:bg-muted/50"
-          }`}
-          title="Ver notas de atualização e histórico de versões"
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              hasUnseenVersion ? "bg-primary animate-pulse" : "bg-primary/70"
-            }`}
-          />
-          <span>{CURRENT_VERSION.version}</span>
-          {hasUnseenVersion && (
-            <span className="text-[9px] uppercase font-bold tracking-wider text-primary ml-0.5">
-              Novo
-            </span>
-          )}
-        </button>
-      )}
-
       {/* Modal de Notas de Atualização */}
       <Dialog open={open} onOpenChange={(val) => (!val ? handleClose() : setOpen(true))}>
         <DialogContent className="max-w-md p-0 gap-0 overflow-hidden sm:rounded-lg border-border bg-card">

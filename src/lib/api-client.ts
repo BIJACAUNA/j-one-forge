@@ -13,12 +13,17 @@ function readEnv(...keys: string[]): string | undefined {
 }
 
 // Endereços da API, em ordem de preferência (mesma lógica do Portal J-One).
-// A ferramenta passa para o seguinte quando o atual está "fora do ar" e fica
-// nele até recarregar a página:
-// - sem resposta: falha de rede/DNS/TLS/CORS, ou nada em TEMPO_LIMITE_MS;
-// - GET com qualquer 5xx. Só GET, que pode repetir sem efeito colateral;
-//   POST/PUT/PATCH/DELETE com 5xx voltam como erro normal, porque o primeiro
-//   servidor pode já ter gravado algo.
+// Um erro não troca de servidor sozinho:
+// 1. GET sem resposta (rede/DNS/TLS/CORS, ou nada em TEMPO_LIMITE_MS) ou com
+//    5xx: repete UMA vez no mesmo servidor, depois de ESPERA_REPETIR_MS.
+// 2. Falhou de novo: pergunta a saúde do servidor (GET /api/v1/health, sem
+//    token). Só troca para o próximo endereço se a saúde não responder ou se
+//    um banco que a Reposição usa (BANCOS_USADOS) estiver DOWN. Servidor
+//    saudável: o erro volta para a tela, como erro normal, e o servidor fica.
+// 3. Trocou: fica no novo até recarregar a página.
+// POST/PUT/PATCH/DELETE nunca repetem (o servidor pode já ter gravado). Sem
+// resposta, a saúde é conferida do mesmo jeito, para as próximas chamadas irem
+// a um servidor de pé.
 // Todos servem a MESMA API (mesmo banco e mesmo segredo JWT), então os tokens
 // valem em qualquer um.
 //
@@ -56,6 +61,66 @@ export const APP_ID = Number(
 const TEMPO_LIMITE_MS = 10_000;
 /** Qualquer 5xx: erro do servidor (ou do proxy na frente dele). */
 const hostComFalha = (status: number) => status >= 500;
+/** Espera antes de repetir um GET que falhou no mesmo servidor. */
+const ESPERA_REPETIR_MS = 1_000;
+/** Tempo máximo da verificação de saúde. */
+const TEMPO_SAUDE_MS = 5_000;
+/** Uma verificação de saúde vale por este tempo (várias telas falhando juntas perguntam uma vez só). */
+const VALIDADE_SAUDE_MS = 15_000;
+/**
+ * Bancos de /api/v1/health que a ferramenta usa: primary e dw (MariaDB). Um banco que não está aqui (ou que a saúde não traz)
+ * não decide a troca. A API já não traz o postgres (26/11/2026); servidores ainda sem essa mudança o trazem e ele é ignorado.
+ */
+const BANCOS_USADOS = ["primary", "dw"];
+
+type Saude = { ok: boolean; motivo: string };
+const saudes = new Map<string, { em: number; saude: Promise<Saude> }>();
+
+async function lerSaude(base: string): Promise<Saude> {
+  let resp: Response;
+  try {
+    resp = await fetchComTempoLimite(`${base}/api/v1/health`, {}, TEMPO_SAUDE_MS);
+  } catch {
+    return { ok: false, motivo: "saúde sem resposta" };
+  }
+  let checks: Record<string, string> | undefined;
+  try {
+    checks = ((await resp.json()) as { checks?: Record<string, string> }).checks;
+  } catch {
+    checks = undefined;
+  }
+  if (!checks)
+    return resp.ok ? { ok: true, motivo: "" } : { ok: false, motivo: `saúde HTTP ${resp.status}` };
+  const fora = BANCOS_USADOS.filter((b) => b in checks && checks[b] !== "UP");
+  return fora.length
+    ? { ok: false, motivo: `banco ${fora.join(", ")} fora do ar` }
+    : { ok: true, motivo: "" };
+}
+
+/** O servidor está de pé para a Reposição? Resposta guardada por VALIDADE_SAUDE_MS. */
+function saudeDe(base: string): Promise<Saude> {
+  const agora = Date.now();
+  const guardada = saudes.get(base);
+  if (guardada && agora - guardada.em < VALIDADE_SAUDE_MS) return guardada.saude;
+  const saude = lerSaude(base);
+  saudes.set(base, { em: agora, saude });
+  return saude;
+}
+
+function esperar(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("Cancelado", "AbortError"));
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", cancelar);
+      resolve();
+    }, ms);
+    const cancelar = () => {
+      clearTimeout(t);
+      reject(new DOMException("Cancelado", "AbortError"));
+    };
+    signal?.addEventListener("abort", cancelar, { once: true });
+  });
+}
 
 /** Sem resposta de nenhum endereço da API (rede/DNS/CORS ou tempo esgotado). */
 export class ApiIndisponivelError extends TypeError {
@@ -65,9 +130,13 @@ export class ApiIndisponivelError extends TypeError {
   }
 }
 
-async function fetchComTempoLimite(url: string, init: RequestInit): Promise<Response> {
+async function fetchComTempoLimite(
+  url: string,
+  init: RequestInit,
+  tempoLimiteMs = TEMPO_LIMITE_MS,
+): Promise<Response> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TEMPO_LIMITE_MS);
+  const timer = setTimeout(() => ctrl.abort(), tempoLimiteMs);
   // Respeita o signal de quem chamou (ex.: cancelamento do React Query).
   const externo = init.signal;
   const repassar = () => ctrl.abort();
@@ -80,7 +149,7 @@ async function fetchComTempoLimite(url: string, init: RequestInit): Promise<Resp
   } catch (err) {
     if (externo?.aborted) throw err;
     if (ctrl.signal.aborted) {
-      throw new ApiIndisponivelError(`Sem resposta em ${TEMPO_LIMITE_MS / 1000} s: ${url}`);
+      throw new ApiIndisponivelError(`Sem resposta em ${tempoLimiteMs / 1000} s: ${url}`);
     }
     throw err;
   } finally {
@@ -90,70 +159,104 @@ async function fetchComTempoLimite(url: string, init: RequestInit): Promise<Resp
 }
 
 /** Motivo curto da falha de um endereço, para o aviso de failover. */
-function motivoDaFalha(err: unknown): string {
-  if (err instanceof ApiIndisponivelError) return `sem resposta em ${TEMPO_LIMITE_MS / 1000} s`;
+function motivoDaFalha(err: unknown, tempoLimiteMs: number): string {
+  if (err instanceof ApiIndisponivelError) return `sem resposta em ${tempoLimiteMs / 1000} s`;
   return "sem resposta";
 }
 
-/** fetch na API, com troca para o próximo endereço se o atual estiver fora do ar.
- * Cada troca aparece no aviso de failover (canto inferior direito). */
-async function fetchComFallback(caminho: string, init: RequestInit): Promise<Response> {
-  const repetivel = (init.method ?? "GET").toUpperCase() === "GET";
-  let ultimaResposta: Response | null = null;
-  // Endereço que falhou por último e o motivo (para o aviso).
-  let falhou: { url: string; motivo: string } | null = null;
-  const encerrarAviso = () => {
-    if (falhou)
-      avisarFailover({ fase: "falhou", de: falhou.url, para: falhou.url, motivo: falhou.motivo });
-  };
-  for (let tentativa = 0; tentativa < API_URLS.length; tentativa++) {
-    const i = (indiceApi + tentativa) % API_URLS.length;
-    if (falhou)
-      avisarFailover({
-        fase: "tentando",
-        de: falhou.url,
-        para: API_URLS[i]!,
-        motivo: falhou.motivo,
-      });
-    let resp: Response;
+type Tentativa = { resp: Response } | { erro: unknown; motivo: string };
+
+/** Uma chamada num servidor; GET que falha (sem resposta ou 5xx) repete uma vez, ali mesmo. */
+async function tentarNoServidor(
+  base: string,
+  caminho: string,
+  init: RequestInit,
+  tempoLimiteMs: number,
+  repetivel: boolean,
+): Promise<Tentativa> {
+  const vezes = repetivel ? 2 : 1;
+  let ultima: Tentativa | null = null;
+  for (let vez = 0; vez < vezes; vez++) {
+    if (vez > 0) await esperar(ESPERA_REPETIR_MS, init.signal);
     try {
-      resp = await fetchComTempoLimite(`${API_URLS[i]}${caminho}`, init);
+      const resp = await fetchComTempoLimite(`${base}${caminho}`, init, tempoLimiteMs);
+      if (!repetivel || !hostComFalha(resp.status)) return { resp };
+      console.warn(`[api] ${base} respondeu ${resp.status} (tentativa ${vez + 1} de ${vezes}).`);
+      ultima = { resp };
     } catch (err) {
-      // Cancelado por quem chamou: não é queda do servidor.
-      if (init.signal?.aborted) {
-        encerrarAviso();
-        throw err;
-      }
-      // Sem resposta (rede, DNS, CORS, tempo esgotado). Erro HTTP não chega aqui.
-      console.warn(`[api] ${API_URLS[i]} não respondeu:`, err);
-      falhou = { url: API_URLS[i]!, motivo: motivoDaFalha(err) };
-      continue;
+      // Cancelado por quem chamou: não é falha do servidor.
+      if (init.signal?.aborted) throw err;
+      console.warn(`[api] ${base} não respondeu (tentativa ${vez + 1} de ${vezes}):`, err);
+      ultima = { erro: err, motivo: motivoDaFalha(err, tempoLimiteMs) };
     }
-    if (repetivel && hostComFalha(resp.status) && tentativa < API_URLS.length - 1) {
-      console.warn(`[api] ${API_URLS[i]} respondeu ${resp.status}; tentando o próximo endereço.`);
-      ultimaResposta = resp;
-      falhou = { url: API_URLS[i]!, motivo: `HTTP ${resp.status}` };
-      continue;
-    }
-    if (i !== indiceApi && !hostComFalha(resp.status)) {
-      console.warn(`[api] API principal indisponível; usando ${API_URLS[i]}`);
-      indiceApi = i;
-      if (falhou)
-        avisarFailover({
-          fase: "usando",
-          de: falhou.url,
-          para: API_URLS[i]!,
-          motivo: falhou.motivo,
-        });
-    } else {
-      encerrarAviso();
-    }
-    return resp;
   }
-  // Todos fora: devolve o último 5xx (vira erro HTTP normal) ou o erro de rede.
-  encerrarAviso();
-  if (ultimaResposta) return ultimaResposta;
-  // O detalhe de cada endereço já foi para o console acima.
+  return ultima!;
+}
+
+/** Próximo endereço de pé depois de `i` (sem nenhum, -1). */
+async function proximoSaudavel(i: number): Promise<number> {
+  for (let t = 1; t < API_URLS.length; t++) {
+    const j = (i + t) % API_URLS.length;
+    if ((await saudeDe(API_URLS[j]!)).ok) return j;
+  }
+  return -1;
+}
+
+/** fetch na API: repete no mesmo servidor e só troca de endereço se a saúde dele disser que está fora do ar.
+ * Cada troca aparece no aviso de failover (canto inferior direito). */
+async function fetchComFallback(
+  caminho: string,
+  init: RequestInit,
+  tempoLimiteMs = TEMPO_LIMITE_MS,
+): Promise<Response> {
+  const repetivel = (init.method ?? "GET").toUpperCase() === "GET";
+  let i = indiceApi;
+  let falhou: { url: string; motivo: string } | null = null;
+  let ultima: Tentativa | null = null;
+  for (let trocas = 0; trocas < API_URLS.length; trocas++) {
+    const base = API_URLS[i]!;
+    if (falhou)
+      avisarFailover({ fase: "tentando", de: falhou.url, para: base, motivo: falhou.motivo });
+    const r = await tentarNoServidor(base, caminho, init, tempoLimiteMs, repetivel).catch((err) => {
+      if (falhou)
+        avisarFailover({ fase: "falhou", de: falhou.url, para: base, motivo: falhou.motivo });
+      throw err;
+    });
+    const deuCerto = "resp" in r && !(repetivel && hostComFalha(r.resp.status));
+    if (deuCerto) {
+      if (falhou) {
+        // trocou de servidor nesta chamada: as próximas vão para este
+        if (i !== indiceApi) console.warn(`[api] ${falhou.url} fora do ar; usando ${base}`);
+        indiceApi = i;
+        avisarFailover({ fase: "usando", de: falhou.url, para: base, motivo: falhou.motivo });
+      }
+      return r.resp;
+    }
+    ultima = r;
+    // Escrita sem resposta: não manda de novo, mas a próxima chamada já vai para um servidor de pé.
+    if (!repetivel) {
+      const saude = await saudeDe(base);
+      if (!saude.ok) {
+        const j = await proximoSaudavel(i);
+        if (j >= 0 && i === indiceApi) {
+          indiceApi = j;
+          avisarFailover({ fase: "usando", de: base, para: API_URLS[j]!, motivo: saude.motivo });
+        }
+      }
+      break;
+    }
+    const saude = await saudeDe(base);
+    // Servidor de pé: o erro é da chamada, não do servidor. Volta para a tela.
+    if (saude.ok) break;
+    console.warn(`[api] ${base} fora do ar (${saude.motivo}).`);
+    const j = await proximoSaudavel(i);
+    if (j < 0) break;
+    falhou = { url: base, motivo: saude.motivo };
+    i = j;
+  }
+  if (falhou)
+    avisarFailover({ fase: "falhou", de: falhou.url, para: falhou.url, motivo: falhou.motivo });
+  if (ultima && "resp" in ultima) return ultima.resp;
   throw new ApiIndisponivelError(
     "Não foi possível conectar à API. Verifique sua conexão e tente novamente.",
   );
@@ -171,11 +274,12 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch(path: string, options: RequestInit = {}) {
+/** tempoLimiteMs: só para consultas pesadas (ex.: a lista inteira), que levam mais que o padrão sem estar fora do ar. */
+export async function apiFetch(path: string, options: RequestInit = {}, tempoLimiteMs?: number) {
   // URL absoluta: chamada direta, sem fallback.
   const response = path.startsWith("http")
-    ? await fetchComTempoLimite(path, options)
-    : await fetchComFallback(path, options);
+    ? await fetchComTempoLimite(path, options, tempoLimiteMs)
+    : await fetchComFallback(path, options, tempoLimiteMs);
 
   const isAuthRoute =
     path.includes("/api/v1/auth/login") ||
@@ -212,6 +316,10 @@ async function erroDaResposta(response: Response): Promise<ApiError> {
     else if (parsed.detail) message = String(parsed.detail);
   } catch {
     message = text.trim();
+  }
+  // an HTML error page (Tomcat, proxy) is not a message for the user: drop it and use the status text below
+  if (/^\s*<(!doctype|html|\?xml)/i.test(message) || /<\/?(html|body|head)\b/i.test(message)) {
+    message = "";
   }
 
   if (response.status === 401) {
@@ -251,13 +359,22 @@ async function erroDaResposta(response: Response): Promise<ApiError> {
   return new ApiError(message || `Erro na requisição (${response.status})`, response.status);
 }
 
-export async function apiGet<T>(path: string, token: string): Promise<T> {
-  const response = await apiFetch(path, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
+export async function apiGet<T>(
+  path: string,
+  token: string,
+  opcoes: { tempoLimiteMs?: number; signal?: AbortSignal } = {},
+): Promise<T> {
+  const response = await apiFetch(
+    path,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      ...(opcoes.signal && { signal: opcoes.signal }),
     },
-  });
+    opcoes.tempoLimiteMs,
+  );
 
   if (!response.ok) {
     throw await parseApiError(response);

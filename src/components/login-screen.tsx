@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Landmark, LogIn, AlertCircle, Loader2, ArrowLeft } from "lucide-react";
+import { Landmark, LogIn, AlertCircle, Loader2, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { toastErro } from "@/lib/erro-toast";
 
 import loginBg from "@/assets/login-bg.jpeg";
@@ -14,6 +14,7 @@ export function LoginScreen() {
   const { signIn, isFromPortal, voltarAoPortal } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [mostrarSenha, setMostrarSenha] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,16 +101,28 @@ export function LoginScreen() {
               <Label htmlFor="password" className="text-white">
                 Senha
               </Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="h-11 rounded-lg border-white/40 bg-white/95 text-foreground placeholder:text-muted-foreground"
-              />
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={mostrarSenha ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  className="h-11 rounded-lg border-white/40 bg-white/95 pr-11 text-foreground placeholder:text-muted-foreground"
+                />
+                <button
+                  type="button"
+                  onClick={() => setMostrarSenha((v) => !v)}
+                  aria-label={mostrarSenha ? "Ocultar a senha" : "Mostrar a senha"}
+                  aria-pressed={mostrarSenha}
+                  title={mostrarSenha ? "Ocultar a senha" : "Mostrar a senha"}
+                  className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground"
+                >
+                  {mostrarSenha ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
             {error && (
@@ -133,7 +146,11 @@ export function LoginScreen() {
               disabled={loading}
               className="mt-6 h-11 w-full rounded-lg bg-[oklch(0.22_0.05_150)] text-white hover:bg-[oklch(0.28_0.05_150)]"
             >
-              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <LogIn className="h-4 w-4" />
+              )}
               {loading ? "Entrando..." : "Entrar"}
             </Button>
           </form>
