@@ -43,7 +43,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate configuration
         run: |
@@ -63,10 +63,10 @@ jobs:
           echo "✔ BASE_PATH=/$BASE_PATH  VITE_APP_ID=$VITE_APP_ID  VITE_API_URL=$VITE_API_URL  VITE_API_BACKUP_URL=$VITE_API_BACKUP_URL"
 
       # Vite 8 exige Node >= 20.19.
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Setup Bun
         if: hashFiles('bun.lock') != ''
@@ -142,7 +142,7 @@ jobs:
           echo "✔ Testes de integridade concluídos! ($JS_COUNT bundles JS, $CSS_COUNT bundles CSS)"
 
       - name: Upload Build Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: client-dist
           path: dist/client
@@ -158,7 +158,7 @@ jobs:
 
     steps:
       - name: Download Build Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: client-dist
           path: dist/client
