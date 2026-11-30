@@ -20,8 +20,8 @@ env:
   BASE_PATH: ""
   # Endereços da API embutidos no build (o .env não vai para o repositório).
   # Principal e reserva(s): se o principal cair, o app passa para o reserva.
-  VITE_API_URL: https://api2.jacmov.com.br
-  VITE_API_BACKUP_URL: https://apiruah.roxel.dev
+  VITE_API_URL: https://apiruah.roxel.dev
+  VITE_API_BACKUP_URL: https://apiprojetos.roxel.dev,https://api2.jacmov.com.br
   # App id da ferramenta no Portal J-One.
   VITE_APP_ID: "1"
   # Domínio onde a ferramenta é publicada (para o health-check).

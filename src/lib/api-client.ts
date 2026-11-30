@@ -1,6 +1,14 @@
 import { notifyUnauthorized } from "./auth";
 import { APP_CONFIG } from "@/app.config";
 import { avisarFailover } from "@/lib/aviso-failover";
+import {
+  enderecoAtual,
+  enderecos,
+  iniciarEspelhos,
+  marcarFalha,
+  situacaoNoRegistro,
+  usarEndereco,
+} from "@/lib/espelhos";
 
 function readEnv(...keys: string[]): string | undefined {
   for (const k of keys) {
@@ -20,7 +28,12 @@ function readEnv(...keys: string[]): string | undefined {
 //    token). Só troca para o próximo endereço se a saúde não responder ou se
 //    um banco que a Reposição usa (BANCOS_USADOS) estiver DOWN. Servidor
 //    saudável: o erro volta para a tela, como erro normal, e o servidor fica.
-// 3. Trocou: fica no novo até recarregar a página.
+// 3. Trocou: fica no novo enquanto ele estiver pronto; o principal
+//    (apiruah.roxel.dev) volta a ser usado quando estiver pronto de novo.
+// A ordem dos endereços vem de GET /api/v1/health/espelhos (lib/espelhos.ts):
+// os prontos primeiro, o principal antes dos outros. Um espelho que o
+// registro diz não estar pronto (versão antiga, retirado, erros) conta como
+// fora do ar.
 // POST/PUT/PATCH/DELETE nunca repetem (o servidor pode já ter gravado). Sem
 // resposta, a saúde é conferida do mesmo jeito, para as próximas chamadas irem
 // a um servidor de pé.
@@ -43,11 +56,11 @@ export const API_URLS: string[] = (() => {
   return [...new Set(doEnv.length > 0 ? doEnv : APP_CONFIG.apiUrls)];
 })();
 
-let indiceApi = 0;
+iniciarEspelhos(API_URLS);
 
 /** Endereço da API em uso agora (muda se o principal cair). */
 export function apiBaseAtual(): string {
-  return API_URLS[indiceApi]!;
+  return enderecoAtual();
 }
 
 /** Endereço principal da API (o primeiro da lista). */
@@ -77,6 +90,9 @@ type Saude = { ok: boolean; motivo: string };
 const saudes = new Map<string, { em: number; saude: Promise<Saude> }>();
 
 async function lerSaude(base: string): Promise<Saude> {
+  const registro = situacaoNoRegistro(base);
+  if (registro && !registro.pronta)
+    return { ok: false, motivo: registro.motivo ?? "fora do rodízio" };
   let resp: Response;
   try {
     resp = await fetchComTempoLimite(`${base}/api/v1/health`, {}, TEMPO_SAUDE_MS);
@@ -193,13 +209,13 @@ async function tentarNoServidor(
   return ultima!;
 }
 
-/** Próximo endereço de pé depois de `i` (sem nenhum, -1). */
-async function proximoSaudavel(i: number): Promise<number> {
-  for (let t = 1; t < API_URLS.length; t++) {
-    const j = (i + t) % API_URLS.length;
-    if ((await saudeDe(API_URLS[j]!)).ok) return j;
+/** Próximo endereço de pé, na ordem dos espelhos, sem os já tentados (sem nenhum, null). */
+async function proximoSaudavel(tentados: Set<string>): Promise<string | null> {
+  for (const base of enderecos()) {
+    if (tentados.has(base)) continue;
+    if ((await saudeDe(base)).ok) return base;
   }
-  return -1;
+  return null;
 }
 
 /** fetch na API: repete no mesmo servidor e só troca de endereço se a saúde dele disser que está fora do ar.
@@ -210,11 +226,12 @@ async function fetchComFallback(
   tempoLimiteMs = TEMPO_LIMITE_MS,
 ): Promise<Response> {
   const repetivel = (init.method ?? "GET").toUpperCase() === "GET";
-  let i = indiceApi;
+  let base = enderecoAtual();
+  const tentados = new Set<string>();
   let falhou: { url: string; motivo: string } | null = null;
   let ultima: Tentativa | null = null;
-  for (let trocas = 0; trocas < API_URLS.length; trocas++) {
-    const base = API_URLS[i]!;
+  for (let trocas = 0; trocas < Math.max(1, enderecos().length); trocas++) {
+    tentados.add(base);
     if (falhou)
       avisarFailover({ fase: "tentando", de: falhou.url, para: base, motivo: falhou.motivo });
     const r = await tentarNoServidor(base, caminho, init, tempoLimiteMs, repetivel).catch((err) => {
@@ -226,8 +243,9 @@ async function fetchComFallback(
     if (deuCerto) {
       if (falhou) {
         // trocou de servidor nesta chamada: as próximas vão para este
-        if (i !== indiceApi) console.warn(`[api] ${falhou.url} fora do ar; usando ${base}`);
-        indiceApi = i;
+        if (base !== enderecoAtual())
+          console.warn(`[api] ${falhou.url} fora do ar; usando ${base}`);
+        usarEndereco(base);
         avisarFailover({ fase: "usando", de: falhou.url, para: base, motivo: falhou.motivo });
       }
       return r.resp;
@@ -237,10 +255,11 @@ async function fetchComFallback(
     if (!repetivel) {
       const saude = await saudeDe(base);
       if (!saude.ok) {
-        const j = await proximoSaudavel(i);
-        if (j >= 0 && i === indiceApi) {
-          indiceApi = j;
-          avisarFailover({ fase: "usando", de: base, para: API_URLS[j]!, motivo: saude.motivo });
+        marcarFalha(base);
+        const outro = await proximoSaudavel(tentados);
+        if (outro && base === enderecoAtual()) {
+          usarEndereco(outro);
+          avisarFailover({ fase: "usando", de: base, para: outro, motivo: saude.motivo });
         }
       }
       break;
@@ -249,10 +268,11 @@ async function fetchComFallback(
     // Servidor de pé: o erro é da chamada, não do servidor. Volta para a tela.
     if (saude.ok) break;
     console.warn(`[api] ${base} fora do ar (${saude.motivo}).`);
-    const j = await proximoSaudavel(i);
-    if (j < 0) break;
+    marcarFalha(base);
+    const outro = await proximoSaudavel(tentados);
+    if (!outro) break;
     falhou = { url: base, motivo: saude.motivo };
-    i = j;
+    base = outro;
   }
   if (falhou)
     avisarFailover({ fase: "falhou", de: falhou.url, para: falhou.url, motivo: falhou.motivo });

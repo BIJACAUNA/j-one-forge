@@ -53,8 +53,8 @@ function AvisoFailover({ fase, de, para, motivo }: EventoFailover) {
             </>
           ) : (
             <>
-              {host(de)} falhou ({motivo}). As próximas chamadas vão para {host(para)} até
-              recarregar a página.
+              {host(de)} falhou ({motivo}). As próximas chamadas vão para {host(para)} até o
+              principal voltar.
             </>
           )}
         </p>
