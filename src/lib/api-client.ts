@@ -22,7 +22,7 @@ function readEnv(...keys: string[]): string | undefined {
 
 // Endereços da API, em ordem de preferência (mesma lógica do Portal J-One).
 // Um erro não troca de servidor sozinho:
-// 1. GET sem resposta (rede/DNS/TLS/CORS, ou nada em TEMPO_LIMITE_MS) ou com
+// 1. GET sem resposta (rede/DNS/TLS/CORS, ou nada no tempoLimiteMs pedido) ou com
 //    5xx: repete UMA vez no mesmo servidor, depois de ESPERA_REPETIR_MS.
 // 2. Falhou de novo: pergunta a saúde do servidor (GET /api/v1/health, sem
 //    token). Só troca para o próximo endereço se a saúde não responder ou se
@@ -70,8 +70,6 @@ export const APP_ID = Number(
   readEnv("VITE_APP_ID", "VITE_APPID", "APPID") || APP_CONFIG.defaultAppId,
 );
 
-/** Tempo máximo para cada endereço começar a responder. */
-const TEMPO_LIMITE_MS = 10_000;
 /** Qualquer 5xx: erro do servidor (ou do proxy na frente dele). */
 const hostComFalha = (status: number) => status >= 500;
 /** Espera antes de repetir um GET que falhou no mesmo servidor. */
@@ -149,10 +147,11 @@ export class ApiIndisponivelError extends TypeError {
 async function fetchComTempoLimite(
   url: string,
   init: RequestInit,
-  tempoLimiteMs = TEMPO_LIMITE_MS,
+  tempoLimiteMs?: number,
 ): Promise<Response> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), tempoLimiteMs);
+  // Sem limite por padrão: consultas pesadas podem levar minutos sem o servidor estar fora do ar.
+  const timer = tempoLimiteMs ? setTimeout(() => ctrl.abort(), tempoLimiteMs) : undefined;
   // Respeita o signal de quem chamou (ex.: cancelamento do React Query).
   const externo = init.signal;
   const repassar = () => ctrl.abort();
@@ -165,7 +164,7 @@ async function fetchComTempoLimite(
   } catch (err) {
     if (externo?.aborted) throw err;
     if (ctrl.signal.aborted) {
-      throw new ApiIndisponivelError(`Sem resposta em ${tempoLimiteMs / 1000} s: ${url}`);
+      throw new ApiIndisponivelError(`Sem resposta em ${(tempoLimiteMs ?? 0) / 1000} s: ${url}`);
     }
     throw err;
   } finally {
@@ -175,8 +174,8 @@ async function fetchComTempoLimite(
 }
 
 /** Motivo curto da falha de um endereço, para o aviso de failover. */
-function motivoDaFalha(err: unknown, tempoLimiteMs: number): string {
-  if (err instanceof ApiIndisponivelError) return `sem resposta em ${tempoLimiteMs / 1000} s`;
+function motivoDaFalha(err: unknown, tempoLimiteMs?: number): string {
+  if (err instanceof ApiIndisponivelError) return tempoLimiteMs ? `sem resposta em ${tempoLimiteMs / 1000} s` : "sem resposta";
   return "sem resposta";
 }
 
@@ -187,7 +186,7 @@ async function tentarNoServidor(
   base: string,
   caminho: string,
   init: RequestInit,
-  tempoLimiteMs: number,
+  tempoLimiteMs: number | undefined,
   repetivel: boolean,
 ): Promise<Tentativa> {
   const vezes = repetivel ? 2 : 1;
@@ -223,7 +222,7 @@ async function proximoSaudavel(tentados: Set<string>): Promise<string | null> {
 async function fetchComFallback(
   caminho: string,
   init: RequestInit,
-  tempoLimiteMs = TEMPO_LIMITE_MS,
+  tempoLimiteMs?: number,
 ): Promise<Response> {
   const repetivel = (init.method ?? "GET").toUpperCase() === "GET";
   let base = enderecoAtual();
@@ -295,7 +294,7 @@ export class ApiError extends Error {
   }
 }
 
-/** tempoLimiteMs: só para consultas pesadas (ex.: a lista inteira), que levam mais que o padrão sem estar fora do ar. */
+/** tempoLimiteMs: só para consultas pesadas (ex.: a lista inteira), que devem ser cortadas depois de um tempo (por padrão, sem limite). */
 export async function apiFetch(path: string, options: RequestInit = {}, tempoLimiteMs?: number) {
   // URL absoluta: chamada direta, sem fallback.
   const response = path.startsWith("http")
