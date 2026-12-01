@@ -46,7 +46,7 @@ export function VersionButton({ compact }: { compact?: boolean }) {
       type="button"
       onClick={openReleaseNotes}
       title="Ver notas de atualização e histórico de versões"
-      className={`mx-auto flex max-w-full cursor-pointer select-none items-center gap-1.5 rounded px-2 py-0.5 font-mono text-[11px] transition-colors ${
+      className={`flex max-w-full shrink-0 cursor-pointer select-none items-center gap-1.5 rounded px-2 py-0.5 font-mono text-[11px] transition-colors ${
         visto
           ? "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           : "border border-primary/30 bg-primary/10 font-semibold text-primary hover:bg-primary/20"

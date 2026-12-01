@@ -44,6 +44,27 @@ let emAndamento: Promise<void> | null = null;
 let iniciado = false;
 const falhas = new Map<string, number>();
 const ouvintes = new Set<(url: string) => void>();
+/** Quem quer saber de qualquer mudança (lista consultada, troca, falha): o indicador do servidor na tela. */
+const ouvintesGerais = new Set<() => void>();
+const avisarGerais = () =>
+  ouvintesGerais.forEach((f) => {
+    try {
+      f();
+    } catch {
+      /* ouvinte com erro não atrapalha os outros */
+    }
+  });
+
+/** Avisa a cada mudança da lista, do endereço em uso ou de uma falha (devolve a função para parar de ouvir). */
+export function aoMudarEspelhos(ouvinte: () => void): () => void {
+  ouvintesGerais.add(ouvinte);
+  return () => ouvintesGerais.delete(ouvinte);
+}
+
+/** Os endereços fixos da ferramenta (o primeiro é o principal). */
+export function enderecosFixos(): string[] {
+  return fixos;
+}
 
 function podeDescobrir(): boolean {
   return fixos.length > 0 && fixos.every((u) => u.startsWith("https://"));
@@ -100,6 +121,7 @@ export function usarEndereco(url: string): void {
   const u = semBarra(url);
   if (u === atual) return;
   atual = u;
+  avisarGerais();
   ouvintes.forEach((f) => {
     try {
       f(u);
@@ -112,7 +134,13 @@ export function usarEndereco(url: string): void {
 /** O endereço falhou (sem resposta ou 5xx): vai para o fim da fila por 2 min e a lista é consultada de novo. */
 export function marcarFalha(url: string): void {
   falhas.set(semBarra(url), Date.now());
+  avisarGerais();
   if (podeDescobrir() && Date.now() - descobertoEm > 5_000) void descobrirEspelhos();
+}
+
+/** O endereço falhou há menos de 2 minutos. */
+export function falhouHaPouco(url: string): boolean {
+  return castigado(semBarra(url));
 }
 
 function castigado(url: string): boolean {
@@ -174,6 +202,7 @@ function aplicar(lista: Espelho[]): void {
     .filter((e) => typeof e?.url === "string" && e.url.startsWith("https://"))
     .map((e) => ({ ...e, url: semBarra(e.url) }));
   conhecidos = validos;
+  avisarGerais();
   if (validos.length === 0) {
     ordem = [...fixos]; // registro ainda vazio: só a lista fixa
     return;

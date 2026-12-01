@@ -28,6 +28,7 @@ import {
 import { APP_CONFIG } from "@/app.config";
 import { useAuth } from "@/lib/auth";
 import { VersionButton } from "@/components/release-notes-modal";
+import { ServidorRodape } from "@/components/servidor-api";
 
 type NavItem = { title: string; url: string; icon: LucideIcon };
 
@@ -116,7 +117,13 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border">
-        <VersionButton compact={collapsed} />
+        {/* the version and the API server in use (click: the mirrors) */}
+        <div
+          className={`flex min-w-0 items-center justify-center gap-0.5 ${collapsed ? "flex-col" : ""}`}
+        >
+          <VersionButton compact={collapsed} />
+          <ServidorRodape compact={collapsed} />
+        </div>
         <div className="flex items-center justify-center px-1">
           <button
             type="button"

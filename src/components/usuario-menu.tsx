@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/lib/auth";
+import { ServidorNoMenu } from "@/components/servidor-api";
 
 /** Usuário logado no canto superior direito: inicial num círculo + nome; o menu tem Sair. */
 export function UsuarioMenu({ escuro }: { escuro?: boolean }) {
@@ -38,8 +39,10 @@ export function UsuarioMenu({ escuro }: { escuro?: boolean }) {
           <span className="truncate">{username}</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="truncate">{username}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <ServidorNoMenu />
         <DropdownMenuSeparator />
         {isFromPortal && (
           <DropdownMenuItem onSelect={voltarAoPortal}>

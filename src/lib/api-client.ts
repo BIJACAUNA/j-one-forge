@@ -1,6 +1,6 @@
 import { notifyUnauthorized } from "./auth";
 import { APP_CONFIG } from "@/app.config";
-import { avisarFailover } from "@/lib/aviso-failover";
+import { apiRespondeu, avisarFailover } from "@/lib/aviso-failover";
 import {
   enderecoAtual,
   enderecos,
@@ -219,7 +219,7 @@ async function proximoSaudavel(tentados: Set<string>): Promise<string | null> {
 }
 
 /** fetch na API: repete no mesmo servidor e só troca de endereço se a saúde dele disser que está fora do ar.
- * Cada troca aparece no aviso de failover (canto inferior direito). */
+ * Cada troca muda a cor do indicador do servidor (rodapé do menu lateral e menu do usuário). */
 async function fetchComFallback(
   caminho: string,
   init: RequestInit,
@@ -241,6 +241,7 @@ async function fetchComFallback(
     });
     const deuCerto = "resp" in r && !(repetivel && hostComFalha(r.resp.status));
     if (deuCerto) {
+      apiRespondeu();
       if (falhou) {
         // trocou de servidor nesta chamada: as próximas vão para este
         if (base !== enderecoAtual())
