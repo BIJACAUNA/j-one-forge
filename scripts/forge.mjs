@@ -25,7 +25,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stdout, exit, argv } from "node:process";
 
 const TEMPLATE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const EXCLUDE = new Set(["node_modules", "dist", ".git", ".tanstack", ".output", ".env", "src/routeTree.gen.ts", "scripts"]);
+const EXCLUDE = new Set(["node_modules", "dist", ".git", ".tanstack", ".output", ".env", "src/routeTree.gen.ts", "scripts", "CLAUDE.md"]);
 
 const c = {
   green: (s) => `\x1b[32m${s}\x1b[0m`,
