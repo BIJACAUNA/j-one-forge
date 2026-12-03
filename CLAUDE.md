@@ -16,3 +16,5 @@ When a change touches any of these, re-sync the design system from this repo as 
 Re-sync means: read the design system back, update only what changed (keep notes written on the page), record the new commit, and tell the user what changed. Ask before removing tokens the code no longer has.
 
 This file is excluded from `npm run create` (see `EXCLUDE` in `scripts/forge.mjs`), so generated tools do not inherit this rule.
+
+When `src/styles.css` or `src/components/graficos/cores.ts` changes, also refresh the copies in `~/dev/contratos/design/` (`jone-theme.css` = this `styles.css` without its first three import lines, `cores.ts`), updating the commit in their header comment. Frontend sessions align their apps from those copies through the `jacauna-ui` skill.
