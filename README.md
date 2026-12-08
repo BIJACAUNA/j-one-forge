@@ -62,6 +62,7 @@ Só o nome e o app id são obrigatórios. Para trocar alguma sugestão:
 | | |
 | :-- | :-- |
 | **Login** | Usuário e senha, SSO do Portal J-One (ticket e `postMessage`), botão "Voltar ao Portal" e tratamento de sessão expirada |
+| **Sessão única** | O login envia o `dispositivoId` (`src/lib/dispositivo.ts`): quem não é Master usa o login em um dispositivo por vez. Mostra o aviso de login em uso e volta ao login quando a sessão é encerrada. Consulta periódica com token: use `repetirComUso` (`src/lib/atividade.ts`) em vez de `setInterval`/`refetchInterval`, para uma aba esquecida não segurar o login |
 | **Layout** | Sidebar retrátil, `PageHeader` padrão, telas de 404 e de erro |
 | **API** | `apiGet`, `apiPost`, `apiPut` e `apiDelete` com token `Bearer` e erros em português |
 | **Fallback de API** | `VITE_API_URL` (principal) e `VITE_API_BACKUP_URL` (reserva, aceita vários separados por vírgula) no `.env`; sem eles, vale `APP_CONFIG.apiUrls`. GET sem resposta em 10 s, ou com 5xx, repete uma vez no mesmo endereço; falhou de novo, pergunta `GET /api/v1/health` e só passa para o próximo se a saúde não responder ou se o banco `primary` ou `dw` estiver DOWN (servidor de pé: o erro vai para a tela). Trocou, fica nele até recarregar. Cada troca mostra um aviso no canto inferior direito (brilho enquanto tenta o reserva, depois "Usando o servidor reserva") |

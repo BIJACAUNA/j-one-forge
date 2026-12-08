@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { toastErro } from "./erro-toast";
 import { exchangePortalToken, authenticateSsoTicket, APP_ID } from "./auth-api";
@@ -72,10 +72,10 @@ export function isUnauthorizedError(error: unknown): boolean {
   return message.includes("unauthorized") || message.includes("status 401") || message.includes("statuscode: 401");
 }
 
-export function notifyUnauthorized(): void {
+/** `mensagem`: o que a API disse sobre a sessão encerrada (sem ela, o aviso padrão). */
+export function notifyUnauthorized(mensagem?: string): void {
   if (typeof window === "undefined") return;
-  if (!localStorage.getItem(STORAGE_KEY)) return;
-  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: mensagem }));
 }
 
 type AuthValue = {
@@ -99,6 +99,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const [isFromPortal, setIsFromPortal] = useState<boolean>(() => isPortalEnvironment());
   const [isAuthenticatingPortal, setIsAuthenticatingPortal] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -131,6 +133,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           toast.success(`Acesso autorizado! Bem-vindo(a), ${sessionData.user?.name || "Usuário"}`);
         })
         .catch((err) => {
+          // 401: sessão encerrada; a guardada aqui não pode continuar valendo.
+          if (isUnauthorizedError(err)) signOut();
           toastErro("Não foi possível entrar pelo Portal J-One. Faça login.", err);
           setIsAuthenticatingPortal(false);
         });
@@ -228,12 +232,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [signIn, signOut]);
 
   useEffect(() => {
-    const redirectToLogin = () => {
-      if (!localStorage.getItem(STORAGE_KEY)) return;
+    const redirectToLogin = (event?: Event) => {
+      // tokenRef: outra aba pode já ter apagado a sessão guardada, e esta ainda precisa voltar ao login.
+      if (!tokenRef.current && !localStorage.getItem(STORAGE_KEY)) return;
       if (document.documentElement.dataset['authRedirecting'] === "true") return;
       document.documentElement.dataset['authRedirecting'] = "true";
       signOut();
-      toast.error("Sessão expirada. Por favor, faça login novamente.");
+      const mensagem = event instanceof CustomEvent ? (event.detail as string | undefined) : undefined;
+      toast.error(mensagem || "Sessão expirada. Por favor, faça login novamente.", {
+        duration: 10_000,
+      });
       setTimeout(() => {
         delete document.documentElement.dataset['authRedirecting'];
       }, 1500);

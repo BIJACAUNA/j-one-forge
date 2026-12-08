@@ -286,12 +286,34 @@ export class ApiError extends Error {
   status: number;
   /** Endereço chamado (vai no "Copiar" do toast de erro, para o suporte). */
   url: string | null;
-  constructor(message: string, status: number, url: string | null = null) {
+  /** Campo `codigo` do corpo de erro da API (ex.: SESSAO_EM_USO). */
+  codigo: string | null;
+  constructor(
+    message: string,
+    status: number,
+    url: string | null = null,
+    codigo: string | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.url = url;
+    this.codigo = codigo;
   }
+}
+
+const MENSAGEM_SESSAO_EM_USO =
+  "Este login já está em uso em outro dispositivo. Saia no outro dispositivo ou peça a um Master para liberar a sessão.";
+
+/** `message` do 401 de uma sessão encerrada por outro dispositivo ou por um Master. */
+async function mensagemDaSessaoEncerrada(response: Response): Promise<string | undefined> {
+  try {
+    const { codigo, message } = await response.clone().json();
+    if (codigo === "TOKEN_REVOGADO" || codigo === "REFRESH_INVALIDO") return message || undefined;
+  } catch {
+    /* corpo que não é JSON: vale o aviso padrão */
+  }
+  return undefined;
 }
 
 /** tempoLimiteMs: só para consultas pesadas (ex.: a lista inteira), que devem ser cortadas depois de um tempo (por padrão, sem limite). */
@@ -307,7 +329,7 @@ export async function apiFetch(path: string, options: RequestInit = {}, tempoLim
     path.includes("/api/v1/auth/exchange-token");
 
   if (response.status === 401 && !isAuthRoute) {
-    notifyUnauthorized();
+    notifyUnauthorized(await mensagemDaSessaoEncerrada(response));
   }
 
   return response;
@@ -330,6 +352,9 @@ async function erroDaResposta(response: Response): Promise<ApiError> {
   let message = "";
   try {
     const parsed = JSON.parse(text);
+    if (parsed.codigo === "SESSAO_EM_USO") {
+      return new ApiError(MENSAGEM_SESSAO_EM_USO, response.status, null, parsed.codigo);
+    }
     if (parsed.mensagem) message = String(parsed.mensagem);
     else if (parsed.message) message = String(parsed.message);
     else if (parsed.error && typeof parsed.error === "string") message = String(parsed.error);
